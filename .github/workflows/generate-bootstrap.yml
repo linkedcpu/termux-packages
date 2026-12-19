@@ -106,31 +106,3 @@ jobs:
           for file in *.zip; do
             gh release upload ${{ steps.get_tag.outputs.tag_name }} "$file"
           done
-
-      - name: Publish latest release (fixed link)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release delete latest --yes || true
-          git tag -d latest || true
-          git push --delete origin latest || true
-          git tag -f latest
-          git push -f origin latest
-          gh release create latest \
-            --title "Bootstrap archives for Termux application (apt.android-7)" \
-            --notes "$(cat <<'EOF'
-          📦 **Latest bootstrap** → [${{ steps.get_tag.outputs.tag_name }}](https://github.com/${{ github.repository }}/releases/tag/${{ steps.get_tag.outputs.tag_name }})
-
-          | Architecture | File | SHA256 |
-          |:---|:---|:---|
-          | **aarch64** | \`bootstrap-aarch64.zip\` | \`${{ steps.hashes.outputs.aarch64 }}\` |
-          | **arm** | \`bootstrap-arm.zip\` | \`${{ steps.hashes.outputs.arm }}\` |
-          | **i686** | \`bootstrap-i686.zip\` | \`${{ steps.hashes.outputs.i686 }}\` |
-          | **x86_64** | \`bootstrap-x86_64.zip\` | \`${{ steps.hashes.outputs.x86_64 }}\` |
-
-          > 🔗 固定链接格式：\`https://github.com/${{ github.repository }}/releases/download/latest/bootstrap-<arch>.zip\`
-          EOF
-          )" || true
-          for file in *.zip; do
-            gh release upload latest "$file" || true
-          done
