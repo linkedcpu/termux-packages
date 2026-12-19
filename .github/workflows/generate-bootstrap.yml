@@ -1,15 +1,15 @@
-name: Generate Custom Bootstrap
+name: Generate bootstrap archives (android-7)
 
 on:
   workflow_dispatch:
     inputs:
-      packages:
-        description: '要添加的包，逗号分隔（如 openjdk-17,git,neovim）'
-        default: 'openjdk-17,git'
-        required: false
       architectures:
         description: '架构（aarch64/arm/i686/x86_64）'
         default: 'aarch64'
+        required: false
+      packages:
+        description: '要额外添加的包，逗号分隔（如 openjdk-17,git,neovim）'
+        default: 'openjdk-17,git,neovim'
         required: false
 
 permissions: {}
@@ -19,54 +19,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  generate:
+  build:
     permissions:
       contents: read
     runs-on: ubuntu-latest
+    # 去掉了 if: github.repository == 'termux/termux-packages' 限制
     steps:
-      - name: Checkout termux-packages
+      - name: Git clone
         uses: actions/checkout@v7
 
-      - name: Fix permissions
-        run: sudo chmod -R 777 .
-
-      - name: Generate bootstrap (with retry)
+      - name: Create bootstrap archive
         run: |
-          chmod +x scripts/generate-bootstraps.sh scripts/run-docker.sh
-          for i in 1 2 3; do
-            echo "=== Attempt $i ==="
-            ./scripts/run-docker.sh ./scripts/generate-bootstraps.sh \
-              --architectures ${{ github.event.inputs.architectures }} \
-              --add ${{ github.event.inputs.packages }} && break
-            echo "Failed, retrying in 30s..."
-            sleep 30
-          done
+          ./scripts/generate-bootstraps.sh \
+            --architectures ${{ github.event.inputs.architectures }} \
+            --add ${{ github.event.inputs.packages }}
 
-      - name: Locate bootstrap zip
-        id: findzip
-        run: |
-          echo "=== Workspace contents ==="
-          ls -lah
-          echo "=== Searching for bootstrap zip ==="
-          ZIP=$(find . -maxdepth 3 -name "bootstrap-*.zip" | head -1)
-          if [ -z "$ZIP" ]; then
-            echo "ERROR: bootstrap zip not found"
-            find . -type f | head -50
-            exit 1
-          fi
-          echo "Found zip at: $ZIP"
-          cp "$ZIP" ./bootstrap-custom.zip
-          echo "zip_path=./bootstrap-custom.zip" >> $GITHUB_OUTPUT
-
-      - name: Compute sha256
-        run: |
-          sha256sum ${{ steps.findzip.outputs.zip_path }} > sha256.txt
-          echo "SHA256: $(cat sha256.txt)"
-
-      - name: Upload artifact
+      - name: Store artifacts
         uses: actions/upload-artifact@v7
         with:
           name: bootstrap-${{ github.event.inputs.architectures }}
-          path: |
-            bootstrap-custom.zip
-            sha256.txt
+          path: "*.zip"
