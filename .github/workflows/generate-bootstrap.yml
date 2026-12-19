@@ -1,4 +1,4 @@
-name: 生成 Bootstrap 归档文件 (android-7)
+name: 生成并发布 Bootstrap
 
 on:
   workflow_dispatch:
@@ -8,17 +8,9 @@ on:
         required: false
         default: 'openjdk-17,git,neovim'
 
-permissions: {}
-
-concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: true
-
 jobs:
   build:
     name: 构建各架构 Bootstrap
-    permissions:
-      contents: read
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -69,12 +61,13 @@ jobs:
           echo "i686=$(sha256sum bootstrap-i686.zip | awk '{print $1}')" >> $GITHUB_OUTPUT
           echo "x86_64=$(sha256sum bootstrap-x86_64.zip | awk '{print $1}')" >> $GITHUB_OUTPUT
 
-      - name: 删除所有旧的 Bootstrap Release
+      - name: 彻底清理所有旧的 Bootstrap Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "正在清理旧 release 和标签..."
-          for old_tag in $(git tag | grep '^bootstrap-.*+apt.android-7' || true); do
+          echo "正在严格清理旧 release 和标签..."
+          # 匹配所有 bootstrap- 开头的旧标签
+          for old_tag in $(git tag | grep '^bootstrap-' || true); do
             echo "  处理: $old_tag"
             gh release delete "$old_tag" --yes || true
             git push --delete origin "$old_tag" || true
@@ -93,19 +86,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # 先创建空 release
+          TITLE="Bootstrap archives for Termux application (apt.android-7)"
+          
+          # 创建 Release（指定 target，统一标题）
           gh release create ${{ steps.get_tag.outputs.tag_name }} \
-            --title "Bootstrap archives for Termux application (apt.android-7)" \
-            --notes "上传中..." \
+            --title "$TITLE" \
+            --notes "初始化上传..." \
             --target $GITHUB_SHA
 
-          # 上传所有 zip
-          for file in *.zip; do
+          # 只上传 4 个 zip
+          for file in bootstrap-*.zip; do
             gh release upload ${{ steps.get_tag.outputs.tag_name }} "$file"
           done
 
-          # 上传完成后，用真实时间更新 notes
-          UPLOAD_TIME=$(TZ=UTC date '+%Y-%m-%d %H:%M:%S UTC')
+          # 北京时间
+          UPLOAD_TIME=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S (北京时间)')
+          
           gh release edit ${{ steps.get_tag.outputs.tag_name }} \
             --notes "$(cat <<EOF
           📦 **Bootstrap archives for Termux** (apt.android-7)
