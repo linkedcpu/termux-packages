@@ -8,11 +8,11 @@ on:
         default: 'openjdk-17,git'
         required: false
       architectures:
-        description: '架构'
+        description: '架构（aarch64/arm/i686/x86_64）'
         default: 'aarch64'
         required: false
 
-permissions: {} # none
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}
@@ -27,7 +27,7 @@ jobs:
       - name: Checkout termux-packages
         uses: actions/checkout@v7
 
-      - name: Fix permissions (Docker workspace write issue)
+      - name: Fix permissions
         run: sudo chmod -R 777 .
 
       - name: Cache deb packages
@@ -51,15 +51,33 @@ jobs:
             sleep 30
           done
 
+      - name: Locate bootstrap zip
+        id: findzip
+        run: |
+          echo "=== Workspace contents ==="
+          ls -lah
+          echo "=== Searching for bootstrap zip ==="
+          ZIP=$(find . -maxdepth 3 -name "bootstrap-*.zip" | head -1)
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: bootstrap zip not found anywhere"
+            echo "=== Full directory tree ==="
+            find . -type f | head -50
+            exit 1
+          fi
+          echo "Found zip at: $ZIP"
+          # 如果不在根目录，复制到根目录方便后续步骤
+          cp "$ZIP" ./bootstrap-custom.zip
+          echo "zip_path=./bootstrap-custom.zip" >> $GITHUB_OUTPUT
+
       - name: Compute sha256
         run: |
-          sha256sum bootstrap-${{ github.event.inputs.architectures }}.zip > sha256.txt
-          cat sha256.txt
+          sha256sum ${{ steps.findzip.outputs.zip_path }} > sha256.txt
+          echo "SHA256: $(cat sha256.txt)"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
           name: bootstrap-${{ github.event.inputs.architectures }}
           path: |
-            bootstrap-${{ github.event.inputs.architectures }}.zip
+            bootstrap-custom.zip
             sha256.txt
