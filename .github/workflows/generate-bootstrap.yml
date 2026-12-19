@@ -66,7 +66,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "正在严格清理旧 release 和标签..."
-          # 匹配所有 bootstrap- 开头的旧标签
           for old_tag in $(git tag | grep '^bootstrap-' || true); do
             echo "  处理: $old_tag"
             gh release delete "$old_tag" --yes || true
@@ -87,21 +86,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TITLE="Bootstrap archives for Termux application (apt.android-7)"
-          
-          # 创建 Release（指定 target，统一标题）
+
+          # 创建 Release
           gh release create ${{ steps.get_tag.outputs.tag_name }} \
             --title "$TITLE" \
             --notes "初始化上传..." \
             --target $GITHUB_SHA
 
-          # 只上传 4 个 zip
-          for file in bootstrap-*.zip; do
+          # 生成 sha256sums.txt
+          sha256sum bootstrap-aarch64.zip bootstrap-arm.zip bootstrap-i686.zip bootstrap-x86_64.zip > sha256sums.txt
+          echo "sha256sums.txt 内容："
+          cat sha256sums.txt
+
+          # 上传 4 个 zip + sha256sums.txt
+          for file in bootstrap-*.zip sha256sums.txt; do
             gh release upload ${{ steps.get_tag.outputs.tag_name }} "$file"
           done
 
           # 北京时间
           UPLOAD_TIME=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S (北京时间)')
-          
+
           gh release edit ${{ steps.get_tag.outputs.tag_name }} \
             --notes "$(cat <<EOF
           📦 **Bootstrap archives for Termux** (apt.android-7)
@@ -113,7 +117,7 @@ jobs:
           | **i686** | \`bootstrap-i686.zip\` | \`${{ steps.hashes.outputs.i686 }}\` |
           | **x86_64** | \`bootstrap-x86_64.zip\` | \`${{ steps.hashes.outputs.x86_64 }}\` |
 
-          > 💡 直接复制上表中对应架构的 SHA256 到 \`build.gradle\` 的 \`downloadBootstraps()\` 中即可。
+          📄 完整校验文件：\`sha256sums.txt\`（可直接用 \`sha256sum -c sha256sums.txt\` 验证）
 
           📅 上传完成时间：${UPLOAD_TIME}
           EOF
