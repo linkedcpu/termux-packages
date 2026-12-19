@@ -1,10 +1,10 @@
-name: Generate bootstrap archives (android-7)
+name: 生成 Bootstrap 归档文件 (android-7)
 
 on:
   workflow_dispatch:
     inputs:
       packages:
-        description: '额外包，逗号分隔'
+        description: '额外预装包（逗号分隔）'
         default: 'openjdk-17,git,neovim'
         required: false
 
@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  构建:
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -27,39 +27,39 @@ jobs:
           - i686
           - x86_64
     steps:
-      - name: Git clone
+      - name: 克隆仓库
         uses: actions/checkout@v7
 
-      - name: Create bootstrap archive
+      - name: 生成 Bootstrap 归档
         run: |
           ./scripts/generate-bootstraps.sh \
             --architectures ${{ matrix.arch }} \
             --add ${{ github.event.inputs.packages }}
 
-      - name: Store artifacts
+      - name: 上传构建产物
         uses: actions/upload-artifact@v7
         with:
           name: bootstrap-archives-${{ matrix.arch }}
           path: "*.zip"
 
-  publish:
+  发布:
     permissions:
       contents: write
-    needs: build
+    needs: 构建
     runs-on: ubuntu-latest
     steps:
-      - name: Git clone
+      - name: 克隆仓库
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Fetch bootstrap archives
+      - name: 下载所有构建产物
         uses: actions/download-artifact@v8
         with:
           merge-multiple: true
           path: ./
 
-      - name: Calculate all SHA256
+      - name: 计算所有架构的 SHA256
         id: hashes
         run: |
           echo "aarch64=$(sha256sum bootstrap-aarch64.zip | awk '{print $1}')" >> $GITHUB_OUTPUT
@@ -67,31 +67,46 @@ jobs:
           echo "i686=$(sha256sum bootstrap-i686.zip | awk '{print $1}')" >> $GITHUB_OUTPUT
           echo "x86_64=$(sha256sum bootstrap-x86_64.zip | awk '{print $1}')" >> $GITHUB_OUTPUT
 
-      - name: Create new tag (official style)
-        id: get_tag
-        run: |
-          new_tag="bootstrap-$(date +%Y.%m.%d)"
-          existing=$(git tag | grep "^${new_tag}-r" | sort -t'r' -k2 -n | tail -1)
-          if [ -n "$existing" ]; then
-            rev=$(echo "$existing" | sed 's/.*-r\([0-9]*\)+.*/\1/')
-            tag_rev=$((rev + 1))
-          else
-            tag_rev=1
-          fi
-          new_tag="${new_tag}-r${tag_rev}+apt.android-7"
-          echo "tag_name=$new_tag" >> $GITHUB_OUTPUT
-          echo "Official tag: $new_tag"
-
-      - name: Publish official release
+      - name: 删除所有旧的 Bootstrap Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          echo "正在删除所有旧的 bootstrap release..."
+          for old_tag in $(git tag | grep '^bootstrap-.*+apt.android-7$' || true); do
+            echo "  删除: $old_tag"
+            gh release delete "$old_tag" --yes || true
+            git push --delete origin "$old_tag" || true
+          done
+          echo "清理完成。"
+
+      - name: 生成新标签
+        id: get_tag
+        run: |
+          new标签="bootstrap-$(date +%Y.%m.%d)-r1+apt.android-7"
+          echo "tag_name=$新标签" >> $GITHUB_OUTPUT
+          echo "标签: $新标签"
+
+      - name: 发布 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 先创建空 release
           gh release create ${{ steps.get_tag.outputs.tag_name }} \
             --title "Bootstrap archives for Termux application (apt.android-7)" \
-            --notes "$(cat <<'EOF'
+            --notes "上传中..."
+
+          # 上传所有 zip
+          for file in *.zip; do
+            gh release upload ${{ steps.get_tag.outputs.tag_name }} "$file"
+          done
+
+          # 上传完成后，用真实时间更新 notes
+          上传时间=$(TZ=UTC date '+%Y-%m-%d %H:%M:%S UTC')
+          gh release edit ${{ steps.get_tag.outputs.tag_name }} \
+            --notes "$(cat <<EOF
           📦 **Bootstrap archives for Termux** (apt.android-7)
 
-          | Architecture | File | SHA256 |
+          | 架构 | 文件 | SHA256 |
           |:---|:---|:---|
           | **aarch64** | \`bootstrap-aarch64.zip\` | \`${{ steps.hashes.outputs.aarch64 }}\` |
           | **arm** | \`bootstrap-arm.zip\` | \`${{ steps.hashes.outputs.arm }}\` |
@@ -100,9 +115,6 @@ jobs:
 
           > 💡 直接复制上表中对应架构的 SHA256 到 \`build.gradle\` 的 \`downloadBootstraps()\` 中即可。
 
-          📅 Generated at $(TZ=UTC date '+%Y-%m-%d %H:%M:%S UTC')
+          📅 上传完成时间：${上传时间}
           EOF
           )"
-          for file in *.zip; do
-            gh release upload ${{ steps.get_tag.outputs.tag_name }} "$file"
-          done
