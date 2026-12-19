@@ -30,14 +30,6 @@ jobs:
       - name: Fix permissions
         run: sudo chmod -R 777 .
 
-      - name: Cache deb packages
-        uses: actions/cache@v4
-        with:
-          path: output
-          key: ${{ runner.os }}-termux-debs-${{ github.event.inputs.architectures }}-${{ hashFiles('scripts/generate-bootstraps.sh') }}
-          restore-keys: |
-            ${{ runner.os }}-termux-debs-${{ github.event.inputs.architectures }}-
-
       - name: Generate bootstrap (with retry)
         run: |
           chmod +x scripts/generate-bootstraps.sh scripts/run-docker.sh
@@ -45,8 +37,7 @@ jobs:
             echo "=== Attempt $i ==="
             ./scripts/run-docker.sh ./scripts/generate-bootstraps.sh \
               --architectures ${{ github.event.inputs.architectures }} \
-              --add ${{ github.event.inputs.packages }} \
-              -c && break
+              --add ${{ github.event.inputs.packages }} && break
             echo "Failed, retrying in 30s..."
             sleep 30
           done
@@ -59,13 +50,11 @@ jobs:
           echo "=== Searching for bootstrap zip ==="
           ZIP=$(find . -maxdepth 3 -name "bootstrap-*.zip" | head -1)
           if [ -z "$ZIP" ]; then
-            echo "ERROR: bootstrap zip not found anywhere"
-            echo "=== Full directory tree ==="
+            echo "ERROR: bootstrap zip not found"
             find . -type f | head -50
             exit 1
           fi
           echo "Found zip at: $ZIP"
-          # 如果不在根目录，复制到根目录方便后续步骤
           cp "$ZIP" ./bootstrap-custom.zip
           echo "zip_path=./bootstrap-custom.zip" >> $GITHUB_OUTPUT
 
