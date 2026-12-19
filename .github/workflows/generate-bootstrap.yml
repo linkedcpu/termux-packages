@@ -1,0 +1,44 @@
+name: Generate Custom Bootstrap
+
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: '要添加的包，逗号分隔'
+        default: 'openjdk-17,git,neovim'
+        required: false
+      architectures:
+        description: '架构'
+        default: 'aarch64'
+        required: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout termux-packages
+        uses: actions/checkout@v4
+        with:
+          repository: termux/termux-packages
+          # 如果你想用自己 fork 就去掉 repository 那行，直接 checkout 当前仓库
+          # 这里用官方仓库，因为 deb 从 apt 源拉
+
+      - name: Generate bootstrap
+        run: |
+          chmod +x scripts/generate-bootstraps.sh scripts/run-docker.sh
+          ./scripts/run-docker.sh ./scripts/generate-bootstraps.sh \
+            --architectures ${{ github.event.inputs.architectures }} \
+            --add ${{ github.event.inputs.packages }}
+
+      - name: Compute sha256
+        run: |
+          sha256sum bootstrap-${{ github.event.inputs.architectures }}.zip > sha256.txt
+          cat sha256.txt
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bootstrap-${{ github.event.inputs.architectures }}
+          path: |
+            bootstrap-${{ github.event.inputs.architectures }}.zip
+            sha256.txt
