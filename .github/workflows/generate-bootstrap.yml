@@ -10,7 +10,7 @@ on:
       packages:
         description: '额外预装包（逗号分隔）'
         required: false
-        default: 'zstd,neovim,openjdk21,git,file,fd,tree,wget'
+        default: 'zstd,neovim,openjdk-21,git,file,fd,tree,wget'
 
 jobs:
   build:
