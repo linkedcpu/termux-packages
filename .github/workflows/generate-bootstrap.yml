@@ -1,17 +1,21 @@
 name: 生成并发布 Bootstrap
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
 on:
   workflow_dispatch:
     inputs:
       packages:
         description: '额外预装包（逗号分隔）'
         required: false
-        default: 'fastfetch'
+        default: 'zstd,neovim,openjdk21,git,file,fd,tree,wget'
 
 jobs:
   build:
-    name: 构建各架构 Bootstrap
-    runs-on: ubuntu-latest
+    name: 构建 ${{ matrix.arch }} Bootstrap
+    runs-on: ubuntu-slim
     strategy:
       matrix:
         arch:
@@ -19,17 +23,24 @@ jobs:
           - arm
           - i686
           - x86_64
+      fail-fast: false
     steps:
       - name: 克隆仓库
         uses: actions/checkout@v7
 
       - name: 生成 Bootstrap 归档
         run: |
-          ./scripts/generate-bootstraps.sh \
-            --architectures ${{ matrix.arch }} \
-            --add ${{ github.event.inputs.packages }}
+          if [ -n "${{ github.event.inputs.packages }}" ]; then
+            ./scripts/generate-bootstraps.sh \
+              --architectures ${{ matrix.arch }} \
+              --add ${{ github.event.inputs.packages }}
+          else
+            ./scripts/generate-bootstraps.sh \
+              --architectures ${{ matrix.arch }}
+          fi
 
       - name: 保存构建产物
+        if: success()
         uses: actions/upload-artifact@v7
         with:
           name: bootstrap-archives-${{ matrix.arch }}
@@ -40,7 +51,7 @@ jobs:
     permissions:
       contents: write
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps:
       - name: 克隆仓库
         uses: actions/checkout@v7
@@ -53,13 +64,23 @@ jobs:
           merge-multiple: true
           path: ./
 
+      - name: 校验构建产物
+        run: |
+          for arch in aarch64 arm i686 x86_64; do
+            if [ ! -f "bootstrap-${arch}.zip" ]; then
+              echo "[!] 缺少 bootstrap-${arch}.zip，构建可能失败"
+              exit 1
+            fi
+          done
+          echo "所有架构产物就绪："
+          ls -lh bootstrap-*.zip
+
       - name: 计算所有架构的 SHA256
         id: hashes
         run: |
-          echo "aarch64=$(sha256sum bootstrap-aarch64.zip | awk '{print $1}')" >> $GITHUB_OUTPUT
-          echo "arm=$(sha256sum bootstrap-arm.zip | awk '{print $1}')" >> $GITHUB_OUTPUT
-          echo "i686=$(sha256sum bootstrap-i686.zip | awk '{print $1}')" >> $GITHUB_OUTPUT
-          echo "x86_64=$(sha256sum bootstrap-x86_64.zip | awk '{print $1}')" >> $GITHUB_OUTPUT
+          for arch in aarch64 arm i686 x86_64; do
+            echo "${arch}=$(sha256sum bootstrap-${arch}.zip | awk '{print $1}')" >> $GITHUB_OUTPUT
+          done
 
       - name: 彻底清理所有旧的 Bootstrap Release
         env:
@@ -69,6 +90,7 @@ jobs:
           for old_tag in $(git tag | grep '^bootstrap-' || true); do
             echo "  处理: $old_tag"
             gh release delete "$old_tag" --yes || true
+            sleep 1
             git push --delete origin "$old_tag" || true
             git tag -d "$old_tag" || true
           done
@@ -87,20 +109,20 @@ jobs:
         run: |
           TITLE="Bootstrap archives for Termux application (apt.android-7)"
 
-          gh release create ${{ steps.get_tag.outputs.tag_name }} \
-            --title "$TITLE" \
-            --notes "初始化上传..." \
-            --target $GITHUB_SHA
-
           sha256sum bootstrap-aarch64.zip bootstrap-arm.zip bootstrap-i686.zip bootstrap-x86_64.zip > sha256sums.txt
           echo "sha256sums.txt 内容："
           cat sha256sums.txt
 
-          for file in bootstrap-*.zip sha256sums.txt; do
-            gh release upload ${{ steps.get_tag.outputs.tag_name }} "$file"
-          done
-
           UPLOAD_TIME=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S (北京时间)')
+
+          gh release create ${{ steps.get_tag.outputs.tag_name }} \
+            --title "$TITLE" \
+            --target $GITHUB_SHA \
+            bootstrap-aarch64.zip \
+            bootstrap-arm.zip \
+            bootstrap-i686.zip \
+            bootstrap-x86_64.zip \
+            sha256sums.txt
 
           gh release edit ${{ steps.get_tag.outputs.tag_name }} \
             --notes "$(cat <<EOF
