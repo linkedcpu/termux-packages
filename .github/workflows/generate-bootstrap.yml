@@ -6,7 +6,7 @@ on:
       packages:
         description: '额外预装包（逗号分隔）'
         required: false
-        default: 'openjdk-17,git,neovim'
+        default: 'fastfetch'
 
 jobs:
   build:
