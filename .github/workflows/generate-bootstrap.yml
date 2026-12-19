@@ -65,11 +65,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "正在删除所有旧的 bootstrap release..."
-          for old_tag in $(git tag | grep '^bootstrap-.*+apt.android-7$' || true); do
-            echo "  删除: $old_tag"
+          echo "正在清理旧 release 和标签..."
+          for old_tag in $(git tag | grep '^bootstrap-.*+apt.android-7' || true); do
+            echo "  处理: $old_tag"
             gh release delete "$old_tag" --yes || true
             git push --delete origin "$old_tag" || true
+            # 【关键修复】删除本地残留标签，防止后续 create 报错
+            git tag -d "$old_tag" || true
           done
           echo "清理完成。"
 
@@ -84,17 +86,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # 先创建空 release（指定 target 避免本地标签歧义）
           gh release create ${{ steps.get_tag.outputs.tag_name }} \
             --title "Bootstrap archives for Termux application (apt.android-7)" \
-            --notes "上传中..."
+            --notes "上传中..." \
+            --target $GITHUB_SHA
 
+          # 上传所有 zip
           for file in *.zip; do
             gh release upload ${{ steps.get_tag.outputs.tag_name }} "$file"
           done
 
+          # 【关键修复】使用 <<'EOF' 防止变量被提前转义
           上传时间=$(TZ=UTC date '+%Y-%m-%d %H:%M:%S UTC')
           gh release edit ${{ steps.get_tag.outputs.tag_name }} \
-            --notes "$(cat <<EOF
+            --notes "$(cat <<'EOF'
           📦 **Bootstrap archives for Termux** (apt.android-7)
 
           | 架构 | 文件 | SHA256 |
