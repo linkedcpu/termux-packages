@@ -5,19 +5,12 @@ on:
     inputs:
       packages:
         description: '额外预装包（逗号分隔）'
-        default: 'openjdk-17,git,neovim'
         required: false
-
-permissions: {}
-
-concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: true
+        default: 'openjdk-17,git,neovim'
 
 jobs:
-  构建:
-    permissions:
-      contents: read
+  build:
+    name: 构建各架构 Bootstrap
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -36,16 +29,17 @@ jobs:
             --architectures ${{ matrix.arch }} \
             --add ${{ github.event.inputs.packages }}
 
-      - name: 上传构建产物
+      - name: 保存构建产物
         uses: actions/upload-artifact@v7
         with:
           name: bootstrap-archives-${{ matrix.arch }}
           path: "*.zip"
 
-  发布:
+  publish:
+    name: 发布 Release
     permissions:
       contents: write
-    needs: 构建
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - name: 克隆仓库
@@ -82,25 +76,22 @@ jobs:
       - name: 生成新标签
         id: get_tag
         run: |
-          new标签="bootstrap-$(date +%Y.%m.%d)-r1+apt.android-7"
-          echo "tag_name=$新标签" >> $GITHUB_OUTPUT
-          echo "标签: $新标签"
+          new_tag="bootstrap-$(date +%Y.%m.%d)-r1+apt.android-7"
+          echo "tag_name=$new_tag" >> $GITHUB_OUTPUT
+          echo "标签: $new_tag"
 
       - name: 发布 Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # 先创建空 release
           gh release create ${{ steps.get_tag.outputs.tag_name }} \
             --title "Bootstrap archives for Termux application (apt.android-7)" \
             --notes "上传中..."
 
-          # 上传所有 zip
           for file in *.zip; do
             gh release upload ${{ steps.get_tag.outputs.tag_name }} "$file"
           done
 
-          # 上传完成后，用真实时间更新 notes
           上传时间=$(TZ=UTC date '+%Y-%m-%d %H:%M:%S UTC')
           gh release edit ${{ steps.get_tag.outputs.tag_name }} \
             --notes "$(cat <<EOF
