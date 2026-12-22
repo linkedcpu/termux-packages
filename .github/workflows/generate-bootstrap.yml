@@ -10,7 +10,7 @@ on:
       packages:
         description: '额外预装包（逗号分隔）'
         required: false
-        default: 'zstd,neovim,git,file,fd,tree,wget'
+        default: 'git,jq,neovim,wget,zstd,zip,htop,tmux,openssh,fastfetch,ffmpeg'
 
 jobs:
   build:
