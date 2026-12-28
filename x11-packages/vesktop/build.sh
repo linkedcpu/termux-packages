@@ -2,17 +2,21 @@ TERMUX_PKG_HOMEPAGE=https://vencord.dev
 TERMUX_PKG_DESCRIPTION="Vesktop is a custom Discord desktop app"
 TERMUX_PKG_LICENSE="GPL-3.0-or-later"
 TERMUX_PKG_MAINTAINER="@termux"
-TERMUX_PKG_VERSION="1.7.2"
+TERMUX_PKG_VERSION="1.7.3"
+TERMUX_PKG_REVISION=1
 _VENMIC_VERSION=7.2.5
+_GAMEDETECTION_VERSION="0.1.0-alpha.1"
 TERMUX_PKG_SRCURL=(
 	"https://github.com/Vencord/Vesktop/archive/refs/tags/v${TERMUX_PKG_VERSION}.tar.gz"
 	"https://github.com/Vencord/venmic/archive/refs/tags/v${_VENMIC_VERSION}.tar.gz"
+	"https://github.com/Vencord/GameDetection/archive/refs/tags/v${_GAMEDETECTION_VERSION}.tar.gz"
 )
 TERMUX_PKG_SHA256=(
-	48f38100d7135626d880be366c126f26f9cfa81d3c266209c87d7f4de791ba66
+	d91c46a02ef7e8fc33f24a9b89c5400cb3daf007e49fd19820f1a0dd5f2debf4
 	25a458a183dbcfb34aed648dee904ca5082ca3f47c8d7f9ac7e5cdc8a9d836a4
+	404ec9c62e02f6c960b16cb56776b33e77d0f2c15908a5487659441025c6963b
 )
-TERMUX_PKG_DEPENDS="electron43, glib, libx11, pipewire, pulseaudio, xdg-utils"
+TERMUX_PKG_DEPENDS="electron43, glib, libx11, pipewire, pulseaudio"
 TERMUX_PKG_BUILD_DEPENDS="electron43-headers, pkg-config"
 TERMUX_ELECTRON_MAJOR=43
 TERMUX_PKG_BUILD_IN_SRC=true
@@ -22,6 +26,7 @@ TERMUX_PKG_AUTO_UPDATE=true
 
 termux_step_post_get_source() {
 	mv "${TERMUX_PKG_SRCDIR}/venmic-${_VENMIC_VERSION}" "${TERMUX_PKG_SRCDIR}/venmic"
+	mv "${TERMUX_PKG_SRCDIR}/GameDetection-${_GAMEDETECTION_VERSION}" "${TERMUX_PKG_SRCDIR}/gamedetection"
 }
 
 termux_step_make() {
@@ -73,6 +78,17 @@ termux_step_make() {
 		ninja -j "${TERMUX_PKG_MAKE_PROCESSES}"
 	)
 
+	# Build Vencord's game detection module.
+	# Authored by @CosmyBeyondStars.
+	(
+		cd "gamedetection"
+		export NODE_PATH="$TERMUX_PKG_SRCDIR/node_modules"
+
+		node-gyp rebuild \
+			--arch="${NPM_CONFIG_ARCH}" \
+			--nodedir="${npm_config_nodedir}"
+	)
+
 	pnpm build
 
 	local app_dir="$TERMUX_PKG_TMPDIR/app"
@@ -87,15 +103,18 @@ termux_step_make() {
 
 	jq '{name, version, main, description, license}' package.json >"$app_dir/package.json"
 
-	local libvesktop venmic
+	local libvesktop venmic gamedetection
 	libvesktop="$(find packages/libvesktop/build/Release -name "*.node" | head -n 1)"
 	venmic="$(find "$TERMUX_PKG_TMPDIR/venmic-build" -name "*.node" | head -n 1)"
+	gamedetection="$(find "$TERMUX_PKG_SRCDIR/gamedetection" -name "*.node" | head -n 1)"
 
 	[[ -f "$libvesktop" ]] || termux_error_exit "Failed to find built libvesktop.node"
 	[[ -f "$venmic" ]] || termux_error_exit "Failed to find built venmic-addon.node"
+	[[ -f "$gamedetection" ]] || termux_error_exit "Failed to find built game-detection.node"
 
 	cp "$libvesktop" "$app_dir/static/dist/libvesktop-${NPM_CONFIG_ARCH}.node"
 	cp "$venmic" "$app_dir/static/dist/venmic-${NPM_CONFIG_ARCH}.node"
+	cp "$gamedetection" "$app_dir/static/dist/game-detection-${NPM_CONFIG_ARCH}.node"
 
 	local pack_dir
 	pack_dir="$(mktemp -d /tmp/vesktop.XXXXXX)"
@@ -114,9 +133,6 @@ termux_step_make_install() {
 	rm -rf "$dest"
 	mkdir -p "$dest/resources"
 	cp -r "$TERMUX_PKG_TMPDIR"/app.asar* "$dest/resources/"
-
-	mkdir -p "$dest/bin"
-	ln -sf "$TERMUX_PREFIX/bin/xdg-utils-xdg-open" "$dest/bin/xdg-open"
 
 	sed -e "s|@TERMUX_PREFIX@|${TERMUX_PREFIX}|g" \
 		"$TERMUX_PKG_BUILDER_DIR/vesktop-shim.sh" \
